@@ -1,5 +1,7 @@
 # 统一订单查询扩展 (Unified Order Search Extension)
 
+![统一订单查询扩展效果图](docs/popup-preview.png)
+
 ## 描述
 
 这是一个浏览器扩展插件，用于在浏览器中快速、统一地搜索来自多个电商平台的历史订单。
