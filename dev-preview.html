@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>订单查询预览</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <main class="popup-shell">
+        <header class="popup-header">
+            <div>
+                <h1>订单查询</h1>
+            </div>
+        </header>
+
+        <section class="search-panel">
+            <div class="search-row">
+                <input type="text" id="searchInput" placeholder="输入关键字查询订单..." value="咖啡">
+                <button id="searchButton" type="button">查询</button>
+            </div>
+            <div id="platformSelection" aria-label="选择查询平台">
+                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="淘宝" checked><span>淘宝</span></label>
+                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="京东" checked><span>京东</span></label>
+            </div>
+        </section>
+
+        <section class="discovery-panel" hidden>
+            <div class="discovery-header">
+                <select id="discoveryPlatform" aria-label="选择发现平台">
+                    <option value="all">全部平台</option>
+                </select>
+                <button id="discoveryToggle" type="button">发现接口</button>
+                <button id="discoveryClear" type="button">清空</button>
+                <span id="discoveryStatus"></span>
+            </div>
+            <div id="discoveryLogs"></div>
+        </section>
+
+        <p id="status"></p>
+        <section id="platformStatus"></section>
+        <section id="results"></section>
+    </main>
+
+    <script>
+        const mockResults = [
+            {
+                platform: '京东',
+                title: 'sinloy/辛鹿 意式拼配 香醇浓郁低酸 阿拉比卡 云南小粒咖啡豆500g',
+                price: 'N/A',
+                date: '2026-06-01 22:44:56',
+                link: 'details.jd.com/normal/item.action?orderid=DEMO_JD_ORDER_001',
+                thumbnail: '/4e4f288946ba713a.jpg'
+            },
+            {
+                platform: '淘宝',
+                title: 'ColinPlus-1900柯林意式咖啡豆浓缩拼配咖啡美式咖啡粉意式豆深烘',
+                price: '64.00',
+                date: '2026-04-04 22:12:56',
+                link: '//trade.tmall.com/detail/orderDetail.htm?bizOrderId=DEMO_TB_ORDER_001',
+                thumbnail: '//img.alicdn.com/imgextra/i1/O1CN01MSX9hg20Ip1aAt029_!!2206534116827.jpg_200x200.jpg'
+            },
+            {
+                platform: '淘宝',
+                title: '很长很长的商品标题用来测试两行截断效果：复古浮雕小猫马克杯陶瓷大容量女生高颜值情侣杯礼物咖啡杯早餐杯',
+                price: '39.90',
+                date: '2026-02-02 23:25:57',
+                link: 'trade.taobao.com/trade/detail/trade_order_detail.htm?biz_order_id=DEMO_TB_ORDER_002',
+                thumbnail: ''
+            }
+        ];
+
+        const taobaoPlatform = {
+            name: '淘宝',
+            search: async () => mockResults.filter(item => item.platform === '淘宝')
+        };
+
+        const jdPlatform = {
+            name: '京东',
+            search: async () => mockResults.filter(item => item.platform === '京东')
+        };
+    </script>
+    <script src="popup.js"></script>
+    <script>
+        function runPreviewSearch() {
+            document.getElementById('searchInput').value = '咖啡';
+            unifiedSearch('咖啡');
+        }
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', runPreviewSearch);
+        } else {
+            runPreviewSearch();
+        }
+    </script>
+</body>
+</html>

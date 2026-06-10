@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>统一订单查询</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+    <main class="popup-shell">
+        <header class="popup-header">
+            <div>
+                <h1>订单查询</h1>
+            </div>
+        </header>
+
+        <section class="search-panel">
+            <div class="search-row">
+                <input type="text" id="searchInput" placeholder="输入关键字查询订单...">
+                <button id="searchButton" type="button">查询</button>
+            </div>
+            <div id="platformSelection" aria-label="选择查询平台">
+                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="淘宝" checked><span>淘宝</span></label>
+                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="京东" checked><span>京东</span></label>
+                <!-- 未来可在此处添加更多平台 -->
+            </div>
+        </section>
+
+        <section class="discovery-panel" hidden>
+            <div class="discovery-header">
+                <select id="discoveryPlatform" aria-label="选择发现平台">
+                    <option value="all">全部平台</option>
+                </select>
+                <button id="discoveryToggle" type="button">发现接口</button>
+                <button id="discoveryClear" type="button">清空</button>
+                <span id="discoveryStatus"></span>
+            </div>
+            <div id="discoveryLogs"></div>
+        </section>
+
+        <p id="status"></p>
+        <section id="platformStatus"></section>
+        <section id="results"></section>
+    </main>
+    <script src="md5.js"></script>
+    <script src="platforms/taobao.js"></script>
+    <script src="platforms/jd.js"></script>
+    <script src="popup.js"></script>
+</body>
+</html>
