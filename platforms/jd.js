@@ -107,6 +107,10 @@ const jdPlatform = (() => {
     }
 
     function scrapeActiveJdOrderPage(keyword) {
+        if (window.location.origin !== 'https://order.jd.com') {
+            return [];
+        }
+
         function normalizeTextInPage(value) {
             return (value || '').replace(/\s+/g, ' ').trim();
         }
@@ -194,7 +198,7 @@ const jdPlatform = (() => {
 
         const activeTab = await getActiveTab();
 
-        if (!activeTab || !activeTab.id || !activeTab.url || !/https?:\/\/([^/]+\.)?jd\.com\//i.test(activeTab.url)) {
+        if (!activeTab?.id || !activeTab.url?.startsWith('https://order.jd.com/')) {
             return [];
         }
 
@@ -214,14 +218,13 @@ const jdPlatform = (() => {
             }
 
             return pageResults;
-        } catch (error) {
-            console.warn("读取当前京东订单页失败:", error);
+        } catch {
+            console.warn("读取当前京东订单页失败");
             return [];
         }
     }
 
     async function search(keyword) {
-        console.log(`正在查询京东: ${keyword}`);
         const url = `https://order.jd.com/center/search.action?keyword=${encodeURIComponent(keyword)}`;
 
         try {
@@ -255,15 +258,15 @@ const jdPlatform = (() => {
 
             return await searchActiveJdOrderPage(keyword);
 
-        } catch (error) {
-            console.error("请求京东 API 失败:", error);
+        } catch {
+            console.error("请求京东 API 失败");
             const fallbackResults = await searchActiveJdOrderPage(keyword);
 
             if (fallbackResults.length > 0) {
                 return fallbackResults;
             }
 
-            return [{ platform: '京东', title: `请求异常: ${error.message}`, price: 'N/A', date: 'N/A', link: '#' }];
+            return [{ platform: '京东', title: '京东请求异常', price: 'N/A', date: 'N/A', link: '#' }];
         }
     }
 

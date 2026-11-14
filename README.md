@@ -9,6 +9,7 @@
 目前已支持:
 - 淘宝 (Taobao) - 通过 API 调用和数据解析
 - 京东 (JD.com) - 通过 HTML 页面抓取和解析
+- 拼多多 - 使用移动网页版搜索买家订单
 
 ## 项目结构
 
@@ -20,7 +21,8 @@
 │   └─── icon128.png
 ├─── platforms/           # 各个平台具体实现的核心目录
 │   ├─── taobao.js        # 淘宝平台的搜索实现 (API 调用)
-│   └─── jd.js            # 京东平台的搜索实现 (HTML 抓取)
+│   ├─── jd.js            # 京东平台的搜索实现 (HTML 抓取)
+│   └─── pinduoduo.js     # 拼多多移动网页版订单搜索
 ├─── manifest.json        # 扩展的配置文件，定义了所有权限、脚本和基本信息
 ├─── md5.js               # 提供了签名所需的 MD5 算法函数
 ├─── popup.html           # 扩展弹窗的 HTML 结构
@@ -35,7 +37,8 @@
 - **数据解析**:
     - 淘宝：直接调用其 H5 API，解析返回的 JSON 数据。
     - 京东：抓取订单页面的 HTML，并通过正则表达式解析提取数据。
-- **统一展示**: 结果统一按时间倒序排列，并显示商品缩略图、标题、价格和链接。
+    - 拼多多：临时打开官方搜索结果页，读取页面上的订单卡片。页面结构参考 [GitHub 上的买家订单读取示例](https://gist.github.com/superyngo/0b9f894856ea23d790ebdca53317bf39)。
+- **统一展示**: 结果按下单时间倒序排列，没有时间的排在最后；有详情链接的商品标题可点击。
 
 ## 如何安装
 
@@ -60,8 +63,18 @@
 
 - 使用前请先在浏览器中登录淘宝、京东。
 - 淘宝偶尔需要先打开一次淘宝官网，让浏览器刷新登录状态。
-- 查询结果只在本机浏览器中展示，扩展不会上传订单数据。
+- 查询关键词会发送给所选的电商平台。订单结果在本机浏览器中展示，扩展没有自己的收集服务器，也不会保存查询结果。
 - 普通用户不需要打开开发工具区。
+
+### 拼多多
+
+1. 在同一浏览器配置中登录 [拼多多我的订单](https://mobile.yangkeduo.com/orders.html)。登录后可以关掉该页面。
+2. 打开扩展，输入商品名或订单编号后点击查询。拼多多和淘宝、京东默认都选中，可以取消不需要的平台。
+3. 如果结果还有后续页，可以点 **在拼多多查看**。如果提示登录或验证，打开搜索页完成操作后再重试。
+
+点击带链接的商品标题可打开对应的订单详情页。
+
+扩展会打开并自动关闭一个后台标签页来读取结果，无需复制 Cookie。搜索页网址包含关键词，即使标签页已关闭，浏览器历史仍可能保留该网址。下单时间以北京时间显示，拼多多没有提供时留空。已安装旧版的用户需重新加载扩展。
 
 ## 开发模式
 
@@ -73,44 +86,12 @@
 chrome-extension://你的扩展ID/popup.html?dev=1
 ```
 
-开发模式会显示“发现接口”面板，可按平台记录脱敏后的候选请求摘要。
+开发模式只在显式开启后记录淘宝、京东候选请求的接口标识、方法等信息，不读取请求正文或 Cookie，不保留完整网址、搜索词、订单号或签名。诊断记录只存在于本次浏览器会话中，扩展重新加载或浏览器重启后清空。
+
+本地验证：在项目目录运行 `python3 -m http.server 8765 --bind 127.0.0.1`，打开 [拼多多模拟测试](http://127.0.0.1:8765/tests/pinduoduo.html)。运行 `node --test tests/privacy.cjs` 可检查诊断记录脱敏。两项测试均不需要登录。
 
 ## 如何添加新平台
 
-得益于当前的模块化设计，添加一个新平台（例如：拼多多）非常简单：
-
-1.  在 `platforms/` 文件夹下创建一个新的 `pinduoduo.js` 文件。
-2.  在该文件中，仿照 `taobao.js` 或 `jd.js` 的格式，创建一个包含 `name` 和 `search` 方法的对象。`search` 方法接收一个 `keyword` 参数，并应返回一个包含订单结果的数组。
-
-    ```javascript
-    const pinduoduoPlatform = (() => {
-        async function search(keyword) {
-            // 1. 在这里实现获取拼多多 Cookie 的逻辑 (如果需要)
-            // 2. 实现调用拼多多订单搜索 API 或抓取网页的逻辑
-            // 3. 解析返回结果并将其格式化为标准对象数组 (包含 platform, title, price, date, link, thumbnail)
-            console.log(`正在查询拼多多... (需要实现)`);
-            return [{ platform: '拼多多', title: `拼多多查询待实现: ${keyword}`, price: 'N/A', date: 'N/A', link: '#', thumbnail: '' }];
-        }
-
-        return {
-            name: '拼多多',
-            search: search
-        };
-    })();
-    ```
-
-3.  打开 `popup.html`，在 `popup.js` 之前引入新的脚本文件：
-
-    ```html
-    <script src="platforms/jd.js"></script>
-    <script src="platforms/pinduoduo.js"></script> <!-- 新增此行 -->
-    <script src="popup.js"></script>
-    ```
-
-4.  打开 `popup.js`，将新的平台对象添加到 `allPlatforms` 数组中：
-
-    ```javascript
-    const allPlatforms = [taobaoPlatform, jdPlatform, pinduoduoPlatform]; // 新增 pinduoduoPlatform
-    ```
-
-完成以上步骤后，新的平台就会被自动包含在统一搜索的范围内。
+1. 在 `platforms/` 新建模块，提供 `name` 和 `search(keyword)`。订单字段为 `platform`、`title`、`price`、`date`、`link` 和 `thumbnail`。需要显示提示或打开页面的操作时，可返回 `{ results, notice, error, link, actionText }`。
+2. 在 `popup.html` 的平台复选框中加入该平台，并在 `popup.js` 前加载新模块。
+3. 将平台对象加入 `popup.js` 的 `allPlatforms`。若需要网站访问权限，在 `manifest.json` 中仅添加所需域名。

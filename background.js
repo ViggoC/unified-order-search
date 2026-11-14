@@ -1,61 +1,50 @@
+importScripts('platforms/pinduoduo.js');
+
 const DISCOVERY_CONFIG_KEY = 'discoveryConfig';
 const DISCOVERY_LOGS_KEY = 'discoveryLogs';
-const LEGACY_JD_DISCOVERY_CONFIG_KEY = 'jdDiscoveryConfig';
-const LEGACY_JD_DISCOVERY_LOGS_KEY = 'jdDiscoveryLogs';
 const DISCOVERY_MAX_LOGS = 80;
 
 const DISCOVERY_PLATFORMS = [
     {
         id: 'jd',
         name: '京东',
-        urlPatterns: [
-            '*://*.jd.com/*',
-            '*://api.m.jd.com/*'
-        ],
-        interestingPatterns: [
-            /order\.jd\.com\/center\/(?:search|list)\.action/i,
-            /order\.jd\.com\/lazy\//i,
-            /api\.m\.jd\.com\/api/i
-        ],
-        safeQueryKeys: ['functionId', 'appid', 'client', 'clientVersion', 'loginType'],
-        pageQueryKeys: ['keyword'],
-        summarizeApiRequest: summarizeJdApiRequest
+        urlPatterns: ['*://order.jd.com/*', '*://api.m.jd.com/*'],
+        summarize: summarizeJdRequest
     },
     {
         id: 'taobao',
         name: '淘宝',
         urlPatterns: [
-            '*://*.taobao.com/*',
-            '*://h5api.m.taobao.com/*'
+            '*://h5api.m.taobao.com/*',
+            '*://buyertrade.taobao.com/*',
+            '*://trade.taobao.com/*'
         ],
-        interestingPatterns: [
-            /h5api\.m\.taobao\.com\/h5\//i,
-            /buyertrade\.taobao\.com/i,
-            /trade\.taobao\.com/i
-        ],
-        safeQueryKeys: ['api', 'appKey', 'v', 'type', 'dataType', 'ecode', 'needLogin'],
-        pageQueryKeys: ['keyword', 'q'],
-        summarizeApiRequest: summarizeGenericApiRequest
+        summarize: summarizeTaobaoRequest
     }
 ];
 
-const DISCOVERY_URL_PATTERNS = Array.from(new Set(
-    DISCOVERY_PLATFORMS.flatMap(platform => platform.urlPatterns)
-));
+const DISCOVERY_URL_PATTERNS = DISCOVERY_PLATFORMS.flatMap(platform => platform.urlPatterns);
 
-chrome.runtime.onInstalled.addListener(() => {
-    chrome.storage.local.set({
-        [DISCOVERY_CONFIG_KEY]: {
-            enabled: false,
-            expiresAt: 0,
-            platformId: 'all'
-        },
-        [DISCOVERY_LOGS_KEY]: []
-    });
-});
+// Remove diagnostics from releases that persisted search data on disk.
+chrome.runtime.onInstalled.addListener(() => chrome.storage.local.remove([
+    DISCOVERY_CONFIG_KEY, DISCOVERY_LOGS_KEY, 'jdDiscoveryConfig', 'jdDiscoveryLogs'
+]));
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || !message.type) {
+    const popupUrl = chrome.runtime.getURL('popup.html');
+    if (!message?.type || sender.url?.split(/[?#]/, 1)[0] !== popupUrl) {
+        return false;
+    }
+
+    if (message.type === 'PDD_ORDER_SEARCH') {
+        pinduoduoPlatform.searchInBackground(message.keyword).then(sendResponse, () => {
+            sendResponse({ results: [], error: '无法读取拼多多搜索结果' });
+        });
+        return true;
+    }
+
+    const params = new URL(sender.url).searchParams;
+    if (!['dev', 'discovery', 'jdDiscovery'].some(key => params.get(key) === '1')) {
         return false;
     }
 
@@ -83,17 +72,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.webRequest.onBeforeRequest.addListener(
-    (details) => {
-        recordDiscoveryRequest(details);
-    },
-    { urls: DISCOVERY_URL_PATTERNS },
-    ['requestBody']
+    recordDiscoveryRequest,
+    { urls: DISCOVERY_URL_PATTERNS }
 );
 
 async function startDiscovery(durationMinutes, platformId) {
     const expiresAt = Date.now() + durationMinutes * 60 * 1000;
 
-    await chrome.storage.local.set({
+    await chrome.storage.session.set({
         [DISCOVERY_CONFIG_KEY]: {
             enabled: true,
             expiresAt: expiresAt,
@@ -106,7 +92,7 @@ async function startDiscovery(durationMinutes, platformId) {
 }
 
 async function stopDiscovery() {
-    await chrome.storage.local.set({
+    await chrome.storage.session.set({
         [DISCOVERY_CONFIG_KEY]: {
             enabled: false,
             expiresAt: 0,
@@ -118,7 +104,7 @@ async function stopDiscovery() {
 }
 
 async function clearDiscoveryLogs() {
-    await chrome.storage.local.set({
+    await chrome.storage.session.set({
         [DISCOVERY_LOGS_KEY]: []
     });
 
@@ -126,55 +112,31 @@ async function clearDiscoveryLogs() {
 }
 
 async function getDiscoveryState() {
-    const stored = await chrome.storage.local.get([
-        DISCOVERY_CONFIG_KEY,
-        DISCOVERY_LOGS_KEY,
-        LEGACY_JD_DISCOVERY_CONFIG_KEY,
-        LEGACY_JD_DISCOVERY_LOGS_KEY
-    ]);
-    const legacyConfig = stored[LEGACY_JD_DISCOVERY_CONFIG_KEY];
-    const config = stored[DISCOVERY_CONFIG_KEY] || (legacyConfig ? {
-        enabled: legacyConfig.enabled,
-        expiresAt: legacyConfig.expiresAt,
-        platformId: 'jd'
-    } : { enabled: false, expiresAt: 0, platformId: 'all' });
-    const logs = stored[DISCOVERY_LOGS_KEY] || stored[LEGACY_JD_DISCOVERY_LOGS_KEY] || [];
-
-    if (config.enabled && config.expiresAt <= Date.now()) {
-        await stopDiscovery();
-        return {
-            enabled: false,
-            expiresAt: 0,
-            platformId: config.platformId || 'all',
-            platforms: getDiscoveryPlatformOptions(),
-            logs: logs
-        };
-    }
+    const stored = await chrome.storage.session.get([DISCOVERY_CONFIG_KEY, DISCOVERY_LOGS_KEY]);
+    const config = stored[DISCOVERY_CONFIG_KEY] || {};
+    const enabled = Boolean(config.enabled && config.expiresAt > Date.now());
 
     return {
-        enabled: Boolean(config.enabled),
-        expiresAt: config.expiresAt || 0,
+        enabled,
+        expiresAt: enabled ? config.expiresAt : 0,
         platformId: config.platformId || 'all',
         platforms: getDiscoveryPlatformOptions(),
-        logs: logs
+        logs: stored[DISCOVERY_LOGS_KEY] || []
     };
 }
 
 async function recordDiscoveryRequest(details) {
     const state = await getDiscoveryState();
-    const platform = getMatchingPlatform(details.url, state.platformId);
-
-    if (!state.enabled || !platform) {
+    if (!state.enabled) {
         return;
     }
 
-    const requestSummary = summarizeDiscoveryRequest(platform, details.url, details);
+    const requestSummary = summarizeDiscoveryRequest(details.url, state.platformId);
+    if (!requestSummary) {
+        return;
+    }
     const logEntry = {
-        platform: platform.name,
-        platformId: platform.id,
-        url: requestSummary.url,
-        label: requestSummary.label,
-        summary: requestSummary.summary,
+        ...requestSummary,
         method: details.method,
         type: details.type,
         time: new Date(details.timeStamp || Date.now()).toISOString()
@@ -182,18 +144,8 @@ async function recordDiscoveryRequest(details) {
 
     const nextLogs = dedupeLogs([logEntry].concat(state.logs)).slice(0, DISCOVERY_MAX_LOGS);
 
-    await chrome.storage.local.set({
+    await chrome.storage.session.set({
         [DISCOVERY_LOGS_KEY]: nextLogs
-    });
-}
-
-function getMatchingPlatform(url, selectedPlatformId) {
-    return DISCOVERY_PLATFORMS.find(platform => {
-        if (selectedPlatformId && selectedPlatformId !== 'all' && platform.id !== selectedPlatformId) {
-            return false;
-        }
-
-        return platform.interestingPatterns.some(pattern => pattern.test(url));
     });
 }
 
@@ -204,136 +156,54 @@ function getDiscoveryPlatformOptions() {
     }));
 }
 
-function summarizeDiscoveryRequest(platform, url, details) {
+function summarizeDiscoveryRequest(url, selectedPlatformId) {
+    let parsed;
     try {
-        const parsedUrl = new URL(url);
-        parsedUrl.hash = '';
-
-        return platform.summarizeApiRequest(platform, parsedUrl, details);
-    } catch (error) {
-        return {
-            url: url.split('#')[0],
-            label: 'unknown',
-            summary: ''
-        };
+        parsed = new URL(url);
+    } catch {
+        return null;
     }
-}
-
-function summarizeJdApiRequest(platform, parsedUrl, details) {
-    if (parsedUrl.hostname !== 'api.m.jd.com') {
-        return summarizePageRequest(platform, parsedUrl);
+    if (!['https:', 'http:'].includes(parsed.protocol) || parsed.port) {
+        return null;
     }
 
-    const bodyParams = getSafeRequestBodyParams(details && details.requestBody);
-    const functionId = parsedUrl.searchParams.get('functionId') || bodyParams.functionId || 'unknown';
-    const appid = parsedUrl.searchParams.get('appid') || bodyParams.appid || '';
-    const safeParams = buildSafeQueryParams(parsedUrl, platform.safeQueryKeys, bodyParams);
-
-    return {
-        url: `${parsedUrl.origin}${parsedUrl.pathname}${safeParams ? `?${safeParams}` : ''}`,
-        label: appid ? `${functionId} · ${appid}` : functionId,
-        summary: summarizeApiBody(parsedUrl.searchParams.get('body') || bodyParams.body || bodyParams.__bodyKeys)
-    };
-}
-
-function summarizeGenericApiRequest(platform, parsedUrl, details) {
-    const bodyParams = getSafeRequestBodyParams(details && details.requestBody);
-    const apiName = parsedUrl.searchParams.get('api') || bodyParams.api || parsedUrl.pathname;
-    const safeParams = buildSafeQueryParams(parsedUrl, platform.safeQueryKeys, bodyParams);
-
-    return {
-        url: `${parsedUrl.origin}${parsedUrl.pathname}${safeParams ? `?${safeParams}` : ''}`,
-        label: apiName,
-        summary: summarizeApiBody(parsedUrl.searchParams.get('data') || parsedUrl.searchParams.get('body') || bodyParams.data || bodyParams.body || bodyParams.__bodyKeys)
-    };
-}
-
-function summarizePageRequest(platform, parsedUrl) {
-    const safeParams = buildSafeQueryParams(parsedUrl, platform.pageQueryKeys || [], {});
-    return {
-        url: `${parsedUrl.origin}${parsedUrl.pathname}${safeParams ? `?${safeParams}` : ''}`,
-        label: parsedUrl.pathname,
-        summary: ''
-    };
-}
-
-function buildSafeQueryParams(parsedUrl, safeKeys, fallbackParams) {
-    const safeParams = new URLSearchParams();
-
-    safeKeys.forEach(name => {
-        const value = parsedUrl.searchParams.get(name) || fallbackParams[name];
-        if (value) {
-            safeParams.set(name, value);
+    for (const platform of DISCOVERY_PLATFORMS) {
+        if (selectedPlatformId !== 'all' && platform.id !== selectedPlatformId) {
+            continue;
         }
-    });
-
-    return safeParams.toString();
-}
-
-function summarizeApiBody(bodyText) {
-    if (!bodyText) {
-        return '';
-    }
-
-    if (Array.isArray(bodyText)) {
-        return bodyText.length > 0 ? `body fields: ${bodyText.join(', ')}` : 'body';
-    }
-
-    try {
-        const parsedBody = JSON.parse(bodyText);
-        const parts = Object.keys(parsedBody).map(key => {
-            const count = countDelimitedValues(parsedBody[key]);
-            return count > 0 ? `${key}(${count})` : key;
-        });
-
-        return parts.length > 0 ? `body: ${parts.join(', ')}` : 'body';
-    } catch (error) {
-        return 'body';
-    }
-}
-
-function getSafeRequestBodyParams(requestBody) {
-    if (!requestBody || !requestBody.formData) {
-        return {};
-    }
-
-    const params = {};
-
-    ['functionId', 'appid', 'client', 'clientVersion', 'loginType', 'api', 'appKey', 'v', 'type', 'dataType', 'ecode', 'needLogin', 'data', 'body'].forEach(name => {
-        if (requestBody.formData[name] && requestBody.formData[name][0]) {
-            params[name] = requestBody.formData[name][0];
-        }
-    });
-
-    params.__bodyKeys = Object.keys(requestBody.formData).filter(key => key !== 'body' && key !== 'data');
-    return params;
-}
-
-function countDelimitedValues(value) {
-    if (typeof value !== 'string') {
-        return 0;
-    }
-
-    const trimmedValue = value.trim();
-
-    if (!trimmedValue) {
-        return 0;
-    }
-
-    if (trimmedValue.startsWith('[')) {
-        try {
-            const parsedArray = JSON.parse(trimmedValue);
-            return Array.isArray(parsedArray) ? parsedArray.length : 0;
-        } catch (error) {
-            return 0;
+        const endpoint = platform.summarize(parsed);
+        if (endpoint) {
+            return {
+                platform: platform.name,
+                platformId: platform.id,
+                url: parsed.origin + endpoint.path,
+                label: endpoint.label || endpoint.path
+            };
         }
     }
+    return null;
+}
 
-    return trimmedValue
-        .split(',')
-        .map(item => item.trim())
-        .filter(Boolean)
-        .length;
+function summarizeJdRequest(url) {
+    if (url.hostname === 'order.jd.com') {
+        if (/^\/center\/(?:search|list)\.action$/.test(url.pathname)) return { path: url.pathname };
+        if (url.pathname.startsWith('/lazy/')) return { path: '/lazy/' };
+    }
+    if (url.hostname === 'api.m.jd.com' && /^\/api(?:\/|$)/.test(url.pathname)) {
+        const functionId = url.searchParams.get('functionId') || '';
+        const label = /^[a-z][a-z0-9_]{0,63}$/i.test(functionId) ? functionId : '';
+        return { path: '/api', label };
+    }
+}
+
+function summarizeTaobaoRequest(url) {
+    if (url.hostname === 'h5api.m.taobao.com' && url.pathname.startsWith('/h5/')) {
+        const endpoint = url.pathname.match(/^\/h5\/(mtop(?:\.[a-z][a-z0-9_]{0,63}){1,8})\/(\d{1,3}\.\d{1,3})\/?$/i);
+        return endpoint ? { path: `/h5/${endpoint[1]}/${endpoint[2]}/`, label: endpoint[1] } : { path: '/h5/' };
+    }
+    if (url.hostname === 'buyertrade.taobao.com' || url.hostname === 'trade.taobao.com') {
+        return { path: '/', label: url.hostname };
+    }
 }
 
 function dedupeLogs(logs) {

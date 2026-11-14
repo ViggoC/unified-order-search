@@ -10,6 +10,9 @@ const platformMeta = {
     '京东': {
         color: '#E4393C',
         loginLink: 'https://passport.jd.com/new/login.aspx'
+    },
+    '拼多多': {
+        color: '#BB252C'
     }
 };
 
@@ -18,12 +21,6 @@ const platformMeta = {
 // ====================================================================
 
 document.addEventListener('DOMContentLoaded', () => {
-    // 默认全选所有平台
-    const platformCheckboxes = document.querySelectorAll('.platform-checkbox');
-    platformCheckboxes.forEach(checkbox => {
-        checkbox.checked = true;
-    });
-
     const searchInput = document.getElementById('searchInput');
     const searchButton = document.getElementById('searchButton');
 
@@ -43,9 +40,13 @@ document.addEventListener('DOMContentLoaded', () => {
 // ====================================================================
 
 // 定义所有支持的平台
-const allPlatforms = [taobaoPlatform, jdPlatform]; // 未来在这里添加更多平台, e.g., [taobaoPlatform, jdPlatform, pddPlatform]
+const allPlatforms = [taobaoPlatform, jdPlatform, pinduoduoPlatform];
 
 function runSearchFromInput() {
+    if (document.getElementById('searchButton').disabled) {
+        return;
+    }
+
     const keyword = document.getElementById('searchInput').value.trim();
 
     if (keyword) {
@@ -80,12 +81,7 @@ async function unifiedSearch(keyword) {
     displayLoading();
 
     // 并行发起所有选定平台的查询
-    const platformResults = await Promise.allSettled(
-        platformsToQuery.map(async (platform) => ({
-            platform: platform.name,
-            results: await platform.search(keyword)
-        }))
-    );
+    const platformResults = await Promise.allSettled(platformsToQuery.map(async platform => platform.search(keyword)));
 
     if (searchId !== latestSearchId) {
         return;
@@ -104,7 +100,12 @@ async function unifiedSearch(keyword) {
             };
         }
 
-        const results = Array.isArray(result.value.results) ? result.value.results : [];
+        const results = result.value;
+        if (!Array.isArray(results)) {
+            const { results: orders, ...status } = results || {};
+            return { ...status, results: Array.isArray(orders) ? orders : [], platform: platformName };
+        }
+
         const failureResults = results.filter(isFailureResult);
         const successfulResults = results.filter(item => !isFailureResult(item));
 
@@ -124,12 +125,12 @@ async function unifiedSearch(keyword) {
     });
 
     renderSearchSummary(allResults, platformSummaries);
-    renderPlatformStatuses(platformSummaries.filter(summary => summary.error).map(summary => ({
+    renderPlatformStatuses(platformSummaries.filter(summary => summary.error || summary.notice).map(summary => ({
         platform: summary.platform,
-        message: buildPlatformMessage(summary),
+        message: summary.error ? buildPlatformMessage(summary) : summary.notice,
         error: summary.error,
-        link: getPlatformLink(summary),
-        actionText: getPlatformActionText(summary)
+        link: summary.link || getPlatformLink(summary),
+        actionText: summary.actionText || getPlatformActionText(summary)
     })));
     displayResults(allResults);
 }
@@ -138,23 +139,28 @@ function displayResults(results) {
     const resultsDiv = document.getElementById('results');
 
     if (results.length === 0) {
-        resultsDiv.innerHTML = '<div class="empty-results">未找到相关订单</div>';
+        resultsDiv.replaceChildren();
         return;
     }
 
     const successHtml = results.map(item => {
         const thumbnail = normalizeUrl(item.thumbnail, item.platform, 'image');
-        const link = normalizeUrl(item.link, item.platform, 'link') || '#';
+        const link = normalizeUrl(item.link, item.platform, 'link');
+        const title = escapeHtml(item.title || '无商品标题');
+        const price = item.price && item.price !== 'N/A' ? `¥${escapeHtml(item.price)}` : '';
+        const date = item.date && item.date !== 'N/A' ? escapeHtml(item.date) : '';
 
         return `
         <div class="order-item">
-            ${thumbnail ? `<img src="${escapeHtml(thumbnail)}" class="order-thumbnail" />` : '<div class="order-thumbnail placeholder">无图</div>'}
+            ${thumbnail ? `<img src="${escapeHtml(thumbnail)}" class="order-thumbnail" alt="" referrerpolicy="no-referrer">` : '<div class="order-thumbnail placeholder">无图</div>'}
             <div class="order-details">
-                <a class="order-title" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.title || '无商品标题')}</a>
+                ${link ?
+                    `<a class="order-title" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${title}</a>` :
+                    `<span class="order-title">${title}</span>`}
                 <div class="order-meta">
                     <span class="platform" style="color:${getPlatformColor(item.platform)};">${escapeHtml(item.platform)}</span>
-                    <span class="order-price">¥${escapeHtml(item.price || 'N/A')}</span>
-                    <span class="order-date">${escapeHtml(item.date || 'N/A')}</span>
+                    ${price ? `<span class="order-price">${price}</span>` : ''}
+                    ${date ? `<span class="order-date">${date}</span>` : ''}
                 </div>
             </div>
         </div>
@@ -191,13 +197,12 @@ function renderSearchSummary(results, platformSummaries) {
         .filter(summary => summary.results.length > 0)
         .map(summary => `${summary.platform} ${summary.results.length}`);
 
-    if (results.length === 0 && failedCount === 0) {
-        setStatus('未找到相关订单');
-        return;
-    }
-
-    if (results.length === 0 && failedCount > 0) {
-        setStatus(`${failedCount} 个平台查询失败，未找到相关订单`);
+    if (results.length === 0) {
+        const partial = platformSummaries.some(summary => summary.notice);
+        const emptyText = partial ? '已加载的订单中未找到匹配' : '未找到相关订单';
+        const status = failedCount ? [`${failedCount} 个平台查询失败`] : [];
+        if (failedCount < platformSummaries.length) status.push(emptyText);
+        setStatus(status.join('，'));
         return;
     }
 
@@ -219,7 +224,8 @@ function renderPlatformStatuses(statuses) {
     const statusHtml = statuses.map(status => {
         const className = status.error ? 'platform-status-item error' : 'platform-status-item';
         const linkText = status.actionText || '打开登录页';
-        const linkHtml = status.link ? ` <a href="${escapeHtml(status.link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(linkText)}</a>` : '';
+        const link = normalizeUrl(status.link, status.platform, 'link');
+        const linkHtml = link ? ` <a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${escapeHtml(linkText)}</a>` : '';
         return `<div class="${className}"><strong>${escapeHtml(status.platform)}</strong><span>${escapeHtml(status.message)}</span>${linkHtml}</div>`;
     }).join('');
 
@@ -298,51 +304,38 @@ function getPlatformColor(platform) {
 }
 
 function normalizeUrl(value, platform, type) {
-    if (!value) {
+    let url = typeof value === 'string' ? value.trim() : '';
+    if (!url || url === '#') {
         return '';
     }
 
-    const url = String(value).trim();
-
-    if (!url || url === '#') {
-        return url;
-    }
-
-    if (/^https?:\/\//i.test(url)) {
-        return url;
-    }
-
     if (url.startsWith('//')) {
-        return `https:${url}`;
+        url = `https:${url}`;
+    } else if (/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(url)) {
+        url = `https://${url}`;
     }
-
-    if (/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(url)) {
-        return `https://${url}`;
-    }
-
-    const baseUrl = getPlatformBaseUrl(platform, type);
 
     try {
-        return new URL(url, baseUrl).href;
-    } catch (error) {
-        return url;
+        const parsed = new URL(url, getPlatformBaseUrl(platform, type));
+        if (parsed.protocol === 'http:') parsed.protocol = 'https:';
+        return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : '';
+    } catch {
+        return '';
     }
 }
 
 function getPlatformBaseUrl(platform, type) {
     if (platform === '京东') {
-        return type === 'image' ? 'https://order.jd.com/' : 'https://order.jd.com/';
+        return 'https://order.jd.com/';
     }
 
     if (platform === '淘宝') {
         return type === 'image' ? 'https://img.alicdn.com/' : 'https://trade.taobao.com/';
     }
-
-    return 'https://example.com/';
 }
 
 function attachImageFallbacks(container) {
-    container.querySelectorAll('.order-thumbnail').forEach(image => {
+    container.querySelectorAll('img.order-thumbnail').forEach(image => {
         const replaceBrokenImage = () => {
             const placeholder = document.createElement('div');
             placeholder.className = 'order-thumbnail placeholder';
@@ -489,7 +482,6 @@ function renderDiscoveryState(state, fallbackText) {
     logsElement.innerHTML = `<div class="discovery-log-list">${logs.map(log => `
         <div class="discovery-log-item">
             <div><span class="discovery-log-meta">${escapeHtml(log.platform || '接口')} · ${escapeHtml(log.method || 'GET')} ${escapeHtml(log.type || '')}</span>${escapeHtml(log.label || log.url || '')}</div>
-            ${log.summary ? `<div class="discovery-log-summary">${escapeHtml(log.summary)}</div>` : ''}
             <div class="discovery-log-url">${escapeHtml(log.url || '')}</div>
         </div>
     `).join('')}</div>`;

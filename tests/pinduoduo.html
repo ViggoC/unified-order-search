@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<title>Pinduoduo order search check</title>
+
+<main class="order-search-results-content">
+<div class="react-base-list-wrapper">
+    <div class="react-base-list">
+        <div>
+            <span data-test="店铺名称">示例咖啡店</span>
+            <span data-test="商品名称">手冲滤纸</span>
+            <span data-test="商品价格">2.00</span>
+            <span data-test="商品图片"><img width="16" height="16" alt=""></span>
+            <span aria-hidden="true"><span class="pdcOje4N">￥99</span></span>
+            <span class="pdcOje4N">￥<span>12</span><span>.80</span></span>
+        </div>
+        <div>
+            <span data-test="店铺名称">示例百货店</span>
+            <span data-test="商品名称">马克杯</span>
+            <span data-test="商品名称">咖啡勺</span>
+            <span class="nv6Q5zOW">￥26.00</span>
+        </div>
+        <div><span data-test="商品名称">无价格的咖啡豆</span></div>
+        <div>
+            <span data-test="商品名称">带详情链接的咖啡杯</span>
+            <a href="/order.html?order_sn=DEMO_LINK&amp;other=demo">订单详情</a>
+        </div>
+        <div>
+            <span data-test="商品名称">没有详情链接的咖啡壶</span>
+            <a href="https://example.com/order.html?order_sn=DEMO">非拼多多链接</a>
+        </div>
+    </div>
+</div>
+<span data-test="商品名称">站外推荐咖啡</span>
+</main>
+<iframe id="preview" src="../dev-preview.html"></iframe>
+<output id="test-result">Running</output>
+
+<script src="../platforms/pinduoduo.js"></script>
+<script>
+    const page = 'https://mobile.yangkeduo.com/transac_orders_search_results.html';
+    const created = [];
+    const removed = [];
+    let scenario = 'success';
+    const testResult = document.getElementById('test-result');
+    const previewLoaded = new Promise(resolve => window.addEventListener('load', resolve, { once: true }));
+
+    const list = document.querySelector('.react-base-list');
+    Object.defineProperty(list.querySelector('img'), 'currentSrc', {
+        value: 'https://img.pddpic.com/example.jpg?tracking=DEMO_PRIVATE#DEMO_PRIVATE'
+    });
+    const outsideCard = { stateNode: list, memoizedProps: { data: { orderSn: 'UNRELATED', orderTime: 1767283506 } } };
+    list.children[0].querySelector('[data-test="商品名称"]').__reactInternalInstance$demo = {
+        return: { memoizedProps: { list: { orderSn: 'DEMO', orderTime: 1767283506 } }, return: outsideCard }
+    };
+    list.children[1].querySelector('[data-test="商品名称"]').__reactFiber$demo = {
+        return: { memoizedProps: { data: { type: 2, orderSn: 'DEMO_COMBINED', orderTime: '1767233106000' } }, return: outsideCard }
+    };
+    list.children[2].querySelector('[data-test="商品名称"]').__reactFiber$demo = {
+        return: { memoizedProps: { list: {
+            orderSn: 'DEMO_NO_TIME', orderTime: 0, orderLinkUrl: '/transac/order.html?order_sn=DEMO_NO_TIME&other=demo'
+        } }, return: outsideCard }
+    };
+    list.children[4].querySelector('[data-test="商品名称"]').__reactFiber$demo = { return: outsideCard };
+
+    window.chrome.tabs = {
+        create: async ({ url, active }) => {
+            check(active === false, 'Search must not take focus');
+            created.push(url);
+            return { id: created.length };
+        },
+        get: async id => ({
+            status: 'complete',
+            url: scenario === 'login' || (scenario === 'alternate' && created[id - 1].startsWith(page)) ?
+                new URL('/login.html', created[id - 1]).href : created[id - 1]
+        }),
+        remove: async id => { removed.push(id); }
+    };
+    window.chrome.scripting = {
+        executeScript: async ({ target, world, func, args }) => {
+            if (scenario === 'error') throw new Error('injection failed');
+            check(world === 'MAIN', 'Card data is in the page world');
+            const run = new Function('location', `return (${func})`)(new URL(created[target.tabId - 1]));
+            return [{ result: run(...args) }];
+        }
+    };
+    window.chrome.runtime = {
+        sendMessage: async ({ type, keyword }) => {
+            check(type === 'PDD_ORDER_SEARCH', 'Popup must send the keyword to the worker');
+            return pinduoduoPlatform.searchInBackground(keyword);
+        }
+    };
+
+    function check(value, message) {
+        if (!value) throw new Error(message);
+    }
+
+    (async () => {
+        const match = await pinduoduoPlatform.search(' 小米& ');
+        const [order, combined, missingPrice, linked, unlinked] = match.results;
+        const url = new URL(created[0]);
+        check(url.searchParams.get('keyWord') === '小米&' && url.searchParams.get('type') === 'search', 'Official search URL');
+        check(match.results.length === 5 && order?.title === '手冲滤纸', 'Return official results, excluding recommendations');
+        check(order.price === '12.80' && order.date === '2026-01-02 00:05:06', 'Displayed total and order time in China time');
+        check(order.link === 'https://mobile.yangkeduo.com/order.html?order_sn=DEMO', 'Detail link from order model without an anchor');
+        check(order.thumbnail === 'https://img.pddpic.com/example.jpg', 'Do not retain image query parameters or fragments');
+        check(combined.title === '马克杯 / 咖啡勺' && combined.price === '26.00' &&
+            combined.date === '2026-01-01 10:05:06', 'Combined order with millisecond timestamp');
+        check(combined.link === 'https://mobile.yangkeduo.com/transac_combine_order.html?parent_order_sn=DEMO_COMBINED', 'Combined order detail link');
+        check(missingPrice.price === '' && missingPrice.date === '', 'Missing price and time');
+        check(missingPrice.link === 'https://mobile.yangkeduo.com/transac/order.html?order_sn=DEMO_NO_TIME', 'Prefer official detail URL from the order model');
+        check(linked.link === 'https://mobile.yangkeduo.com/order.html?order_sn=DEMO_LINK', 'Fall back to a valid detail anchor');
+        check(!unlinked.link, 'Do not link to an external site or an unrelated order');
+        check(match.notice && match.link === url.href, 'More results available on the official page');
+
+        scenario = 'alternate';
+        const alternate = await pinduoduoPlatform.search('马克杯');
+        check(alternate.results.length === 5 && alternate.link.startsWith('https://mobile.pinduoduo.com/'), 'Alternate signed-in site');
+
+        scenario = 'success';
+        list.replaceChildren();
+        const empty = document.createElement('p');
+        empty.className = 'loading-text';
+        empty.textContent = '您还没有相关的订单';
+        list.after(empty);
+        const emptySearch = await pinduoduoPlatform.search('咖啡');
+        check(!emptySearch.error && !emptySearch.notice && emptySearch.results.length === 0, 'Loaded empty list');
+
+        scenario = 'login';
+        const login = await pinduoduoPlatform.search('咖啡');
+        check(login.error.includes('登录') && login.link.startsWith(page), 'Logged-out state');
+
+        scenario = 'error';
+        check((await pinduoduoPlatform.search('咖啡')).error, 'Script failure');
+        check((await pinduoduoPlatform.search('   ')).error, 'Invalid keyword');
+        check(created.length === 7 && removed.join() === '1,2,3,4,5,6,7', 'Every temporary tab is closed');
+
+        await previewLoaded;
+        const preview = document.getElementById('preview').contentDocument;
+        check(preview.querySelectorAll('.platform-checkbox:checked').length === 3, 'All three platforms are selected by default');
+        const status = preview.getElementById('status');
+        const searchDone = new Promise(resolve => {
+            const observer = new MutationObserver(() => {
+                if (preview.getElementById('searchButton').disabled) return;
+                observer.disconnect();
+                resolve();
+            });
+            observer.observe(status, { childList: true });
+        });
+        preview.getElementById('searchButton').click();
+        await searchDone;
+        check(status.textContent.includes('拼多多 1') && preview.querySelectorAll('.order-item').length === 4, 'Combined popup search');
+        const pddRow = [...preview.querySelectorAll('.order-item')].find(row => row.querySelector('.platform').textContent === '拼多多');
+        check(pddRow?.querySelector('.order-date')?.textContent === '2026-01-02 00:05:06', 'Display Pinduoduo order time');
+        check(pddRow?.querySelector('a.order-title')?.href === 'https://example.invalid/orders/pinduoduo-001', 'Show the detail link in the popup');
+        preview.defaultView.displayResults([unlinked]);
+        check(preview.querySelector('span.order-title') && !preview.querySelector('a.order-title'), 'Use a plain title without a valid detail link');
+        const normalizeUrl = preview.defaultView.normalizeUrl;
+        check(!normalizeUrl('data:text/plain,demo', '拼多多', 'link'), 'Do not render non-web URLs');
+        check(normalizeUrl('http://details.jd.com/order', '京东', 'link') === 'https://details.jd.com/order', 'Upgrade HTTP links');
+        check(normalizeUrl('//img.alicdn.com/example.jpg', '淘宝', 'image') === 'https://img.alicdn.com/example.jpg', 'Keep HTTPS platform images');
+        testResult.textContent = 'PASS';
+    })().catch(error => { testResult.textContent = `FAIL: ${error.message}`; });
+</script>

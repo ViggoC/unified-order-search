@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "minimum_chrome_version": "102",
   "name": "UnifiedOrderSearch",
   "version": "1.0",
   "description": "统一查询多个电商平台的历史订单。",
@@ -13,7 +14,8 @@
   "host_permissions": [
     "*://*.taobao.com/*",
     "*://*.jd.com/*",
-    "*://*.pinduoduo.com/*"
+    "https://mobile.pinduoduo.com/*",
+    "https://mobile.yangkeduo.com/*"
   ],
   "action": {
     "default_popup": "popup.html",

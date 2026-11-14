@@ -21,6 +21,7 @@
             <div id="platformSelection" aria-label="选择查询平台">
                 <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="淘宝" checked><span>淘宝</span></label>
                 <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="京东" checked><span>京东</span></label>
+                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="拼多多" checked><span>拼多多</span></label>
             </div>
         </section>
 
@@ -45,27 +46,24 @@
         const mockResults = [
             {
                 platform: '京东',
-                title: 'sinloy/辛鹿 意式拼配 香醇浓郁低酸 阿拉比卡 云南小粒咖啡豆500g',
+                title: '中度烘焙咖啡豆 250g（示例）',
                 price: 'N/A',
-                date: '2026-06-01 22:44:56',
-                link: 'details.jd.com/normal/item.action?orderid=DEMO_JD_ORDER_001',
-                thumbnail: '/4e4f288946ba713a.jpg'
+                date: '2026-01-04 09:00:00',
+                link: 'https://example.invalid/orders/jd-001'
             },
             {
                 platform: '淘宝',
-                title: 'ColinPlus-1900柯林意式咖啡豆浓缩拼配咖啡美式咖啡粉意式豆深烘',
-                price: '64.00',
-                date: '2026-04-04 22:12:56',
-                link: '//trade.tmall.com/detail/orderDetail.htm?bizOrderId=DEMO_TB_ORDER_001',
-                thumbnail: '//img.alicdn.com/imgextra/i1/O1CN01MSX9hg20Ip1aAt029_!!2206534116827.jpg_200x200.jpg'
+                title: '意式拼配咖啡粉 250g（示例）',
+                price: '42.00',
+                date: '2026-01-03 10:00:00',
+                link: 'https://example.invalid/orders/taobao-001'
             },
             {
                 platform: '淘宝',
-                title: '很长很长的商品标题用来测试两行截断效果：复古浮雕小猫马克杯陶瓷大容量女生高颜值情侣杯礼物咖啡杯早餐杯',
-                price: '39.90',
-                date: '2026-02-02 23:25:57',
-                link: 'trade.taobao.com/trade/detail/trade_order_detail.htm?biz_order_id=DEMO_TB_ORDER_002',
-                thumbnail: ''
+                title: '手工陶瓷咖啡杯套装 含碟与搅拌勺 加厚杯壁 圆形把手 双杯组合 适合家用早餐与办公室下午茶（示例）',
+                price: '28.00',
+                date: '2026-01-01 11:00:00',
+                link: 'https://example.invalid/orders/taobao-002'
             }
         ];
 
@@ -77,6 +75,22 @@
         const jdPlatform = {
             name: '京东',
             search: async () => mockResults.filter(item => item.platform === '京东')
+        };
+
+        const pinduoduoPlatform = {
+            name: '拼多多',
+            search: async (keyword) => ({
+                results: '手冲咖啡滤纸（示例）'.includes(keyword) ? [
+                    {
+                        platform: '拼多多',
+                        title: '手冲咖啡滤纸（示例）',
+                        price: '12.80',
+                        date: '2026-01-02 00:05:06',
+                        link: 'https://example.invalid/orders/pinduoduo-001'
+                    }
+                ] : [],
+                notice: '仅显示首批结果'
+            })
         };
     </script>
     <script src="popup.js"></script>

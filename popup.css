@@ -210,11 +210,6 @@ body {
     font-family: Arial, "Microsoft YaHei", sans-serif;
 }
 
-.discovery-log-summary {
-    margin-top: 2px;
-    color: #5f6368;
-}
-
 .discovery-log-url {
     margin-top: 2px;
     color: #8a9099;
@@ -315,7 +310,6 @@ body {
 .order-title {
     display: -webkit-box;
     overflow: hidden;
-    color: #174ea6;
     font-size: 13px;
     line-height: 1.42;
     text-decoration: none;
@@ -324,7 +318,11 @@ body {
     -webkit-line-clamp: 2;
 }
 
-.order-title:hover {
+a.order-title {
+    color: #174ea6;
+}
+
+a.order-title:hover {
     text-decoration: underline;
 }
 
