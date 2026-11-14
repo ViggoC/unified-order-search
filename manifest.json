@@ -15,8 +15,12 @@
     "*://*.taobao.com/*",
     "*://*.jd.com/*",
     "https://mobile.pinduoduo.com/*",
-    "https://mobile.yangkeduo.com/*"
+    "https://mobile.yangkeduo.com/*",
+    "https://order.vip.com/*"
   ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; frame-src 'none'; img-src 'self' https://*.alicdn.com https://*.taobaocdn.com https://*.jd.com https://*.360buyimg.com https://*.pddpic.com https://*.yangkeduo.com https://*.pinduoduo.com https://*.vpimg1.com https://*.vpimg2.com https://*.vipstatic.com;"
+  },
   "action": {
     "default_popup": "popup.html",
     "default_icon": {

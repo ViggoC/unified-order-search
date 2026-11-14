@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<meta charset="UTF-8">
+<title>Vipshop order search check</title>
+<output id="test-result">Running</output>
+<script src="../platforms/vipshop.js"></script>
+<script>
+    const orderList = 'https://order.vip.com/order/orderlist';
+    const calls = [];
+    const ok = html => new Response(html);
+    let respond;
+
+    function check(value, message) {
+        if (!value) throw new Error(message);
+    }
+
+    function orders(title, index, pages, link = `/order/orderDetail?orderSn=DEMO_${index}&extra=DEMO_PRIVATE#demo`) {
+        return `
+            <table class="m-table">
+                <tbody><tr><td>商品</td></tr></tbody>
+                <tbody data-ordersn="DEMO_${index}" data-money="￥1,024.50" data-receiver="DEMO_PRIVATE">
+                    <tr><td><span class="num order-gen-date">2026-01-02 00:05:06</span></td></tr>
+                    <tr class="order-bd"><td>
+                        <a class="name" title="${title}">商品简称</a>
+                        <img data-original="//a.vpimg1.com/sample.jpg?tracking=DEMO_PRIVATE">
+                        <a href="${link}">订单详情</a>
+                        <a href="https://example.invalid/product">查看商品</a>
+                    </td></tr>
+                </tbody>
+            </table>
+            <p>共 ${pages} 页</p>`;
+    }
+
+    window.fetch = async (value, options) => {
+        const url = new URL(value);
+        check(url.origin === 'https://order.vip.com' && url.pathname === '/order/getOrderListTab', 'Use only the official order endpoint');
+        check(options.credentials === 'include' && options.cache === 'no-store' && options.redirect === 'manual', 'Reuse browser session without persisting responses or following redirects');
+        check(url.searchParams.get('tabChannel') === 'all' && url.searchParams.get('status') === '0', 'Search all order statuses');
+        calls.push(url);
+        return respond(Number(url.searchParams.get('pageNo')));
+    };
+
+    (async () => {
+        respond = page => ok(orders(`咖啡 &amp; 杯 ${page}`, page, 2));
+        const found = await vipshopPlatform.search(' 咖啡 & ');
+        check(calls.length === 2 && calls[0].searchParams.get('searchKey') === '咖啡 &', 'Encode keywords and fetch the next matching page');
+        check(found.results.length === 2 && found.results[1].title === '咖啡 & 杯 2' && !found.notice, 'Read matching rows from both pages');
+        const first = found.results[0];
+        check(first.price === '1024.50' && first.date === '2026-01-02 00:05:06', 'Read displayed order amount and date');
+        check(first.link === 'https://order.vip.com/order/orderDetail?orderSn=DEMO_1', 'Keep the official order detail and drop unrelated parameters');
+        check(first.thumbnail === 'https://a.vpimg1.com/sample.jpg' && !JSON.stringify(found).includes('DEMO_PRIVATE'), 'Drop image parameters and never return recipient data');
+
+        respond = () => ok(orders('外套', 3, 1, 'https://example.invalid/order/detail?orderSn=DEMO_3'));
+        const [numberMatch] = (await vipshopPlatform.search('demo_3')).results;
+        check(numberMatch.title === '外套' && !numberMatch.link, 'Match order numbers and reject off-site links');
+        check((await vipshopPlatform.search('咖啡')).results.length === 0, 'Filter unrelated orders if returned by the site');
+
+        respond = () => ok('<div>没有找到符合条件的订单</div>');
+        const empty = await vipshopPlatform.search('咖啡');
+        check(empty.results.length === 0 && !empty.error, 'Recognize a completed empty search');
+        respond = () => ok('<div>努力加载中...</div>');
+        check((await vipshopPlatform.search('咖啡')).error, 'Do not report an unknown response as no matches');
+        respond = () => ({ type: 'opaqueredirect', status: 0, ok: false });
+        const login = await vipshopPlatform.search('咖啡');
+        check(login.error.includes('登录') && login.link === orderList, 'Guide logged-out users to the official order page');
+        respond = () => ok(JSON.stringify({ msg: '未登录', result: {}, code: 120 }));
+        check((await vipshopPlatform.search('咖啡')).error.includes('登录'), 'Recognize the live endpoint’s signed-out JSON response');
+        respond = () => ok('<html><head><title>唯品会网站登录</title></head></html>');
+        check((await vipshopPlatform.search('咖啡')).error.includes('登录'), 'Recognize a login page delivered as HTML');
+
+        respond = page => ok(orders('咖啡杯', page, 7));
+        const capped = await vipshopPlatform.search('咖啡');
+        check(capped.results.length === 5 && capped.notice && capped.link === orderList, 'Bound pagination and report partial results');
+        respond = page => page === 1 ? ok(orders('咖啡杯', 1, 2)) : new Response('', { status: 500 });
+        const interrupted = await vipshopPlatform.search('咖啡');
+        check(interrupted.results.length === 1 && interrupted.notice, 'Retain results if a later page fails');
+        check((await vipshopPlatform.search('   ')).error, 'Reject an invalid keyword before requesting orders');
+        document.getElementById('test-result').textContent = 'PASS';
+    })().catch(error => { document.getElementById('test-result').textContent = `FAIL: ${error.message}`; });
+</script>

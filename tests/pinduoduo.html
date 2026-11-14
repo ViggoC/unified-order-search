@@ -136,7 +136,8 @@
 
         await previewLoaded;
         const preview = document.getElementById('preview').contentDocument;
-        check(preview.querySelectorAll('.platform-checkbox:checked').length === 3, 'All three platforms are selected by default');
+        const selected = Array.from(preview.querySelectorAll('.platform-checkbox:checked'), checkbox => checkbox.value);
+        check(selected.join() === '淘宝,京东,拼多多,唯品会', 'All four platforms are selected by default');
         const status = preview.getElementById('status');
         const searchDone = new Promise(resolve => {
             const observer = new MutationObserver(() => {
@@ -148,16 +149,23 @@
         });
         preview.getElementById('searchButton').click();
         await searchDone;
-        check(status.textContent.includes('拼多多 1') && preview.querySelectorAll('.order-item').length === 4, 'Combined popup search');
+        check(status.textContent.includes('拼多多 1 · 唯品会 1') && preview.querySelectorAll('.order-item').length === 5, 'Combined popup search includes Vipshop by default');
         const pddRow = [...preview.querySelectorAll('.order-item')].find(row => row.querySelector('.platform').textContent === '拼多多');
         check(pddRow?.querySelector('.order-date')?.textContent === '2026-01-02 00:05:06', 'Display Pinduoduo order time');
         check(pddRow?.querySelector('a.order-title')?.href === 'https://example.invalid/orders/pinduoduo-001', 'Show the detail link in the popup');
+        preview.querySelector('.platform-checkbox[value="唯品会"]').checked = false;
+        await preview.defaultView.unifiedSearch('咖啡');
+        check(!status.textContent.includes('唯品会') && preview.querySelectorAll('.order-item').length === 4, 'Skip Vipshop when unchecked');
         preview.defaultView.displayResults([unlinked]);
         check(preview.querySelector('span.order-title') && !preview.querySelector('a.order-title'), 'Use a plain title without a valid detail link');
         const normalizeUrl = preview.defaultView.normalizeUrl;
         check(!normalizeUrl('data:text/plain,demo', '拼多多', 'link'), 'Do not render non-web URLs');
         check(normalizeUrl('http://details.jd.com/order', '京东', 'link') === 'https://details.jd.com/order', 'Upgrade HTTP links');
         check(normalizeUrl('//img.alicdn.com/example.jpg', '淘宝', 'image') === 'https://img.alicdn.com/example.jpg', 'Keep HTTPS platform images');
+        check(normalizeUrl('//img.alicdn.com/example.jpg?tracking=DEMO_PRIVATE#demo', '淘宝', 'image') === 'https://img.alicdn.com/example.jpg', 'Drop image query parameters and fragments');
+        check(normalizeUrl('https://details.jd.com/order?orderId=DEMO', '京东', 'link') === 'https://details.jd.com/order?orderId=DEMO', 'Keep query parameters needed by detail links');
+        check(normalizeUrl('/example.jpg', '淘宝', 'image') === 'https://img.alicdn.com/example.jpg', 'Resolve relative Taobao images');
+        check(normalizeUrl('/example.jpg', '京东', 'image') === 'https://order.jd.com/example.jpg', 'Resolve relative JD images');
         testResult.textContent = 'PASS';
     })().catch(error => { testResult.textContent = `FAIL: ${error.message}`; });
 </script>

@@ -18,11 +18,7 @@
                 <input type="text" id="searchInput" placeholder="输入关键字查询订单..." value="咖啡">
                 <button id="searchButton" type="button">查询</button>
             </div>
-            <div id="platformSelection" aria-label="选择查询平台">
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="淘宝" checked><span>淘宝</span></label>
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="京东" checked><span>京东</span></label>
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="拼多多" checked><span>拼多多</span></label>
-            </div>
+            <div id="platformSelection" role="group" aria-label="选择查询平台"></div>
         </section>
 
         <section class="discovery-panel" hidden>
@@ -64,18 +60,20 @@
                 price: '28.00',
                 date: '2026-01-01 11:00:00',
                 link: 'https://example.invalid/orders/taobao-002'
+            },
+            {
+                platform: '唯品会',
+                title: '便携咖啡保温杯（示例）',
+                price: '36.00',
+                date: '2026-01-02 13:00:00',
+                link: 'https://example.invalid/orders/vipshop-001'
             }
         ];
 
-        const taobaoPlatform = {
-            name: '淘宝',
-            search: async () => mockResults.filter(item => item.platform === '淘宝')
-        };
-
-        const jdPlatform = {
-            name: '京东',
-            search: async () => mockResults.filter(item => item.platform === '京东')
-        };
+        const [taobaoPlatform, jdPlatform, vipshopPlatform] = ['淘宝', '京东', '唯品会'].map(name => ({
+            name,
+            search: async keyword => ({ results: mockResults.filter(item => item.platform === name && item.title.includes(keyword)) })
+        }));
 
         const pinduoduoPlatform = {
             name: '拼多多',

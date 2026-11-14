@@ -18,11 +18,7 @@
                 <input type="text" id="searchInput" placeholder="输入关键字查询订单...">
                 <button id="searchButton" type="button">查询</button>
             </div>
-            <div id="platformSelection" aria-label="选择查询平台">
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="淘宝" checked><span>淘宝</span></label>
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="京东" checked><span>京东</span></label>
-                <label class="platform-option"><input type="checkbox" class="platform-checkbox" value="拼多多" checked><span>拼多多</span></label>
-            </div>
+            <div id="platformSelection" role="group" aria-label="选择查询平台"></div>
         </section>
 
         <section class="discovery-panel" hidden>
@@ -45,6 +41,7 @@
     <script src="platforms/taobao.js"></script>
     <script src="platforms/jd.js"></script>
     <script src="platforms/pinduoduo.js"></script>
+    <script src="platforms/vipshop.js"></script>
     <script src="popup.js"></script>
 </body>
 </html>

@@ -48,12 +48,14 @@ const jdPlatform = (() => {
     }
 
     function parseJdOrdersWithDom(html) {
-        if (typeof DOMParser === 'undefined') {
+        if (typeof document === 'undefined') {
             return null;
         }
 
-        const doc = new DOMParser().parseFromString(html, 'text/html');
-        const orderBodies = Array.from(doc.querySelectorAll('tbody[id^="tb-"]'));
+        // Keep response markup inert so parsing does not load its images or frames.
+        const template = document.createElement('template');
+        template.innerHTML = html;
+        const orderBodies = Array.from(template.content.querySelectorAll('tbody[id^="tb-"]'));
 
         return orderBodies.map(orderBody => {
             const dateElement = orderBody.querySelector('.dealtime');
@@ -246,27 +248,18 @@ const jdPlatform = (() => {
 
             // 检查是否重定向到登录页
             if (response.url.includes('passport.jd.com')) {
-                return [{ platform: '京东', title: '请登录京东官网', price: 'N/A', date: 'N/A', link: 'https://passport.jd.com/new/login.aspx', thumbnail: '' }];
+                return { results: [], error: '请登录京东官网后重试', link: 'https://passport.jd.com/new/login.aspx' };
             }
 
             const html = await response.text();
             const parsedResults = parseJdOrders(html);
 
-            if (parsedResults.length > 0) {
-                return parsedResults;
-            }
-
-            return await searchActiveJdOrderPage(keyword);
-
+            return { results: parsedResults.length ? parsedResults : await searchActiveJdOrderPage(keyword) };
         } catch {
             console.error("请求京东 API 失败");
             const fallbackResults = await searchActiveJdOrderPage(keyword);
 
-            if (fallbackResults.length > 0) {
-                return fallbackResults;
-            }
-
-            return [{ platform: '京东', title: '京东请求异常', price: 'N/A', date: 'N/A', link: '#' }];
+            return fallbackResults.length ? { results: fallbackResults } : { results: [], error: '查询失败，请稍后重试' };
         }
     }
 

@@ -113,6 +113,10 @@ const taobaoPlatform = (() => {
         }
     }
 
+    function signInRequired(error) {
+        return { results: [], error, link: 'https://www.taobao.com/', actionText: '打开淘宝' };
+    }
+
     async function search(keyword) {
         let tokenCookie = await getTaobaoTokenCookie();
         if (!tokenCookie) {
@@ -120,7 +124,7 @@ const taobaoPlatform = (() => {
             tokenCookie = await getTaobaoTokenCookie();
 
             if (!tokenCookie) {
-                return [{ platform: '淘宝', title: '淘宝状态需要刷新，请打开淘宝官网后重试', price: 'N/A', date: 'N/A', link: 'https://www.taobao.com/', thumbnail: '' }];
+                return signInRequired('淘宝状态需要刷新，请打开淘宝官网后重试');
             }
         }
 
@@ -140,27 +144,18 @@ const taobaoPlatform = (() => {
                 tokenCookie = refreshedTokenCookie;
                 response = await requestTaobaoOrders(keyword, tokenCookie);
             } else {
-                response = {
-                    results: [{ platform: '淘宝', title: '淘宝 token 已过期，请打开淘宝官网刷新登录状态后重试', price: 'N/A', date: 'N/A', link: 'https://www.taobao.com/', thumbnail: '' }],
-                    shouldRetryWithFreshToken: false
-                };
+                return signInRequired('淘宝 token 已过期，请打开淘宝官网刷新登录状态后重试');
             }
         }
 
-        if (response.shouldRetryWithFreshToken) {
-            return [{ platform: '淘宝', title: '淘宝 token 刷新失败，请打开淘宝官网刷新登录状态后重试', price: 'N/A', date: 'N/A', link: 'https://www.taobao.com/', thumbnail: '' }];
-        }
-
-        return response.results;
+        return response.shouldRetryWithFreshToken ?
+            signInRequired('淘宝 token 刷新失败，请打开淘宝官网刷新登录状态后重试') : response;
     }
 
     async function requestTaobaoOrders(keyword, tokenCookie) {
         const tokenInfo = parseTaobaoTokenCookie(tokenCookie.value);
         if (!tokenInfo.token) {
-            return {
-                results: [{ platform: '淘宝', title: '淘宝登录凭证异常，请重新登录淘宝官网', price: 'N/A', date: 'N/A', link: 'https://www.taobao.com/', thumbnail: '' }],
-                shouldRetryWithFreshToken: false
-            };
+            return signInRequired('淘宝登录凭证异常，请重新登录淘宝官网');
         }
 
         console.log(`淘宝签名 token 来源: ${tokenCookie.sourceUrl}${tokenInfo.expiresAt > 0 && tokenInfo.expiresAt <= Date.now() ? '，token 已过期' : ''}`);
@@ -213,37 +208,22 @@ const taobaoPlatform = (() => {
                             }
                         }
                     }
-                    return {
-                        results: allResults,
-                        shouldRetryWithFreshToken: false
-                    };
-                } else {
-                    return {
-                        results: [],
-                        shouldRetryWithFreshToken: false
-                    };
+                    return { results: allResults };
                 }
-            } else {
-                const errorMessage = data.ret ? data.ret[0] : '未知错误';
-                let userFriendlyMessage = `查询失败: ${errorMessage}`;
-
-                if (isTokenRefreshError(errorMessage)) {
-                    userFriendlyMessage = '淘宝 token 已过期，正在尝试刷新';
-                } else if (isLoginExpiredError(errorMessage)) {
-                    userFriendlyMessage = '淘宝登录会话过期，请重新登录';
-                }
-
-                return {
-                    results: [{ platform: '淘宝', title: userFriendlyMessage, price: 'N/A', date: 'N/A', link: 'https://www.taobao.com/', thumbnail: '' }],
-                    shouldRetryWithFreshToken: isTokenRefreshError(errorMessage)
-                };
+                return { results: [] };
             }
-        } catch (error) {
-            return {
-                results: [{ platform: '淘宝', title: `请求异常: ${error.message}`, price: 'N/A', date: 'N/A', link: '#' }],
-                shouldRetryWithFreshToken: false
-            };
+
+            const errorMessage = data.ret?.[0] || '';
+            if (isTokenRefreshError(errorMessage)) {
+                return { shouldRetryWithFreshToken: true };
+            }
+            if (isLoginExpiredError(errorMessage)) {
+                return signInRequired('淘宝登录会话过期，请重新登录');
+            }
+        } catch {
+            // Do not expose the raw request or response in the popup.
         }
+        return { results: [], error: '查询失败，请稍后重试' };
     }
 
     return {

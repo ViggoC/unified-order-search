@@ -2,25 +2,29 @@ console.log("popup.js started.");
 
 let latestSearchId = 0;
 
-const platformMeta = {
-    '淘宝': {
+const allPlatforms = [
+    {
+        ...taobaoPlatform,
         color: '#FF5000',
-        loginLink: 'https://www.taobao.com/'
+        linkBase: 'https://trade.taobao.com/',
+        imageBase: 'https://img.alicdn.com/'
     },
-    '京东': {
+    {
+        ...jdPlatform,
         color: '#E4393C',
-        loginLink: 'https://passport.jd.com/new/login.aspx'
+        linkBase: 'https://order.jd.com/'
     },
-    '拼多多': {
-        color: '#BB252C'
-    }
-};
+    { ...pinduoduoPlatform, color: '#BB252C' },
+    { ...vipshopPlatform, color: '#B32275' }
+];
+const platformMeta = new Map(allPlatforms.map(platform => [platform.name, platform]));
 
 // ====================================================================
 // 初始化 & 事件监听
 // ====================================================================
 
 document.addEventListener('DOMContentLoaded', () => {
+    renderPlatformOptions();
     const searchInput = document.getElementById('searchInput');
     const searchButton = document.getElementById('searchButton');
 
@@ -35,12 +39,16 @@ document.addEventListener('DOMContentLoaded', () => {
     initDiscoveryPanel();
 });
 
+function renderPlatformOptions() {
+    document.getElementById('platformSelection').innerHTML = allPlatforms.map(({ name }) => {
+        const label = escapeHtml(name);
+        return `<label class="platform-option"><input type="checkbox" class="platform-checkbox" value="${label}" checked><span>${label}</span></label>`;
+    }).join('');
+}
+
 // ====================================================================
 // 统一搜索和结果展示
 // ====================================================================
-
-// 定义所有支持的平台
-const allPlatforms = [taobaoPlatform, jdPlatform, pinduoduoPlatform];
 
 function runSearchFromInput() {
     if (document.getElementById('searchButton').disabled) {
@@ -89,32 +97,12 @@ async function unifiedSearch(keyword) {
 
     setSearchingState(false);
 
-    const platformSummaries = platformResults.map((result, index) => {
-        const platformName = platformsToQuery[index].name;
-
-        if (result.status === 'rejected') {
-            return {
-                platform: platformName,
-                results: [],
-                error: `查询失败，请稍后重试: ${result.reason && result.reason.message ? result.reason.message : '未知错误'}`
-            };
-        }
-
-        const results = result.value;
-        if (!Array.isArray(results)) {
-            const { results: orders, ...status } = results || {};
-            return { ...status, results: Array.isArray(orders) ? orders : [], platform: platformName };
-        }
-
-        const failureResults = results.filter(isFailureResult);
-        const successfulResults = results.filter(item => !isFailureResult(item));
-
-        return {
-            platform: platformName,
-            results: successfulResults,
-            error: failureResults.length > 0 ? failureResults[0].title : ''
-        };
-    });
+    const platformSummaries = platformResults.map((result, index) => ({
+        ...(result.status === 'fulfilled' && Array.isArray(result.value?.results) ? result.value : {
+            results: [], error: '查询失败，请稍后重试'
+        }),
+        platform: platformsToQuery[index].name
+    }));
 
     // 将所有结果合并到一个数组中
     const allResults = platformSummaries.flatMap(summary => summary.results);
@@ -125,13 +113,10 @@ async function unifiedSearch(keyword) {
     });
 
     renderSearchSummary(allResults, platformSummaries);
-    renderPlatformStatuses(platformSummaries.filter(summary => summary.error || summary.notice).map(summary => ({
-        platform: summary.platform,
-        message: summary.error ? buildPlatformMessage(summary) : summary.notice,
-        error: summary.error,
-        link: summary.link || getPlatformLink(summary),
-        actionText: summary.actionText || getPlatformActionText(summary)
-    })));
+    renderPlatformStatuses(platformSummaries.filter(summary => summary.error || summary.notice)
+        .map(({ platform, error, notice, link, actionText }) => ({
+            platform, message: error || notice, error, link, actionText
+        })));
     displayResults(allResults);
 }
 
@@ -232,75 +217,13 @@ function renderPlatformStatuses(statuses) {
     platformStatusDiv.innerHTML = `<div class="platform-status-list">${statusHtml}</div>`;
 }
 
-function buildPlatformMessage(summary) {
-    if (summary.error) {
-        return normalizeErrorMessage(summary.error);
-    }
-
-    if (summary.results.length === 0) {
-        return '未找到订单';
-    }
-
-    return `找到 ${summary.results.length} 条`;
-}
-
-function getPlatformLink(summary) {
-    if (!summary.error || (!summary.error.includes('登录') && !summary.error.includes('打开淘宝'))) {
-        return '';
-    }
-
-    return platformMeta[summary.platform] ? platformMeta[summary.platform].loginLink : '';
-}
-
-function getPlatformActionText(summary) {
-    if (!summary.error) {
-        return '';
-    }
-
-    if (summary.platform === '淘宝' && (summary.error.includes('刷新') || summary.error.includes('打开淘宝'))) {
-        return '打开淘宝';
-    }
-
-    return '打开登录页';
-}
-
-function normalizeErrorMessage(message) {
-    if (message.includes('请登录')) {
-        return message.includes('后重试') ? message : `${message}后重试`;
-    }
-
-    if (message.includes('登录会话过期')) {
-        return message;
-    }
-
-    if (message.includes('请求异常') || message.includes('Failed to fetch') || message.includes('查询失败')) {
-        return '查询失败，请稍后重试';
-    }
-
-    return message;
-}
-
-function isFailureResult(item) {
-    if (!item || !item.title) {
-        return false;
-    }
-
-    return item.title.includes('失败') ||
-        item.title.includes('待实现') ||
-        item.title.includes('请登录') ||
-        item.title.includes('刷新登录状态') ||
-        item.title.includes('状态需要刷新') ||
-        item.title.includes('会话过期') ||
-        item.title.includes('请求异常');
-}
-
 function parseOrderDate(date) {
     const timestamp = new Date(date).getTime();
     return Number.isNaN(timestamp) ? 0 : timestamp;
 }
 
 function getPlatformColor(platform) {
-    return platformMeta[platform] ? platformMeta[platform].color : '#555';
+    return platformMeta.get(platform)?.color || '#555';
 }
 
 function normalizeUrl(value, platform, type) {
@@ -316,21 +239,18 @@ function normalizeUrl(value, platform, type) {
     }
 
     try {
-        const parsed = new URL(url, getPlatformBaseUrl(platform, type));
+        const meta = platformMeta.get(platform);
+        const base = type === 'image' ? meta?.imageBase || meta?.linkBase : meta?.linkBase;
+        const parsed = new URL(url, base);
         if (parsed.protocol === 'http:') parsed.protocol = 'https:';
-        return parsed.protocol === 'https:' && !parsed.username && !parsed.password ? parsed.href : '';
+        if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return '';
+        if (type === 'image') {
+            parsed.search = '';
+            parsed.hash = '';
+        }
+        return parsed.href;
     } catch {
         return '';
-    }
-}
-
-function getPlatformBaseUrl(platform, type) {
-    if (platform === '京东') {
-        return 'https://order.jd.com/';
-    }
-
-    if (platform === '淘宝') {
-        return type === 'image' ? 'https://img.alicdn.com/' : 'https://trade.taobao.com/';
     }
 }
 

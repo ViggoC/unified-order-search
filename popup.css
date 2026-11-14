@@ -9,6 +9,7 @@ body {
 
 body {
     width: 540px;
+    max-width: 100%;
     min-height: 160px;
     color: #202124;
     background: #ffffff;
